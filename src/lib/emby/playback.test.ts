@@ -47,13 +47,14 @@ describe('createPlaybackController', () => {
       appleTvHint: 'Living Room Apple TV',
       appleTvEntity: 'media_player.lounge',
       flash,
-      delayMs: noDelay
+      delayMs: noDelay,
+      // Emby already playing -> a clean switch: settle=true, no launch/retry.
+      snapshot: () => ({ state: 'playing', source: '', title: 'x', art: '', appId: 'emby.media.emby-tvos', appName: 'Emby' })
     });
 
     await c.play('item-9', 'Salt and Stone');
 
-    // No snapshot -> treated as not-active -> launches, so settle=false.
-    expect(playItem).toHaveBeenCalledWith('sess1', 'item-9', false);
+    expect(playItem).toHaveBeenCalledWith('sess1', 'item-9', true);
     // Confident match (name contains hint) -> binding persisted.
     expect(store.get('emby_binding:media_player.lounge')).toContain('dev-1');
     expect(flash).toHaveBeenCalledWith(expect.stringContaining('Salt and Stone'));
@@ -132,7 +133,10 @@ describe('createPlaybackController', () => {
     vi.mocked(findPlayTarget).mockResolvedValue({
       sessionId: 's', name: 'Living Room Apple TV', deviceId: 'd'
     });
-    const wake = vi.fn(() => Promise.resolve());
+    // Idle before launch, then playing after wake fires — mirrors a real device
+    // coming up, so the play-then-verify confirms and does not retry.
+    let started = false;
+    const wake = vi.fn(() => { started = true; return Promise.resolve(); });
     const flash = vi.fn();
     const c = createPlaybackController({
       appleTvHint: 'Living Room Apple TV',
@@ -140,15 +144,17 @@ describe('createPlaybackController', () => {
       flash,
       wake,
       delayMs: noDelay,
-      snapshot: () => ({ state: 'idle', source: '', title: '', art: '' })
+      snapshot: () =>
+        started
+          ? { state: 'playing', source: '', title: 'x', art: '', appId: 'emby.media.emby-tvos', appName: 'Emby' }
+          : { state: 'idle', source: '', title: '', art: '', appId: '', appName: '' }
     });
 
     await c.play('item-2', 'A Show');
 
-    // Device is 'idle' (awake), so it launches Emby without the wake pause.
+    // Idle (awake) at tap -> launches Emby, then plays with settle=false.
     expect(wake).toHaveBeenCalled();
     expect(flash).toHaveBeenCalledWith(expect.stringContaining('Emby'));
-    // Fresh launch -> skip the stop+settle (settle=false).
     expect(playItem).toHaveBeenCalledWith('s', 'item-2', false);
   });
 

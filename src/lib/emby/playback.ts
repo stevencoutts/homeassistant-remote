@@ -112,30 +112,37 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
     return fresh;
   }
 
+  // Poll HA until the Apple TV is actually playing (our PlayNow landed).
+  // Iteration-based so it terminates under injected no-op delays in tests.
+  async function waitUntilPlaying(): Promise<boolean> {
+    for (let i = 0; i < 10; i++) { // ~4s at 400ms
+      const s = deps.snapshot?.() ?? null;
+      if (s && (s.state === 'playing' || s.state === 'paused' ||
+                /emby/i.test(s.appId ?? '') || /emby/i.test(s.appName ?? '')))
+        return true;
+      await delay(400);
+    }
+    return false;
+  }
+
   async function play(itemId: string, label: string): Promise<void> {
     let t = await ensureTarget();
-    let launched = false;
+    // app_id=Emby means Emby is in front AND playing — a quick switch. At Emby's
+    // menu app_id is empty, so this is false and we take the launch path, but the
+    // play-then-verify below keeps that fast when Emby is already ready.
+    const playing = embyActiveNow();
 
-    if (deps.appleTvEntity && !embyActiveNow()) {
-      // Emby isn't foreground (closed, asleep, or only a stale session lingers).
-      // Launch it, then play as soon as HA confirms Emby is in front. Only pay
-      // the wake pause when the box is actually asleep — if it is already awake
-      // we launch instantly.
-      launched = true;
+    if (deps.appleTvEntity && !playing) {
       deps.flash('Starting Emby…');
       const snap = deps.snapshot?.() ?? null;
       const asleep = !snap || ['off', 'standby', 'unavailable'].includes(snap.state);
       if (asleep) await deps.wake?.();
       else await (deps.launchApp?.() ?? deps.wake?.());
-      for (let i = 0; i < 20; i++) {
-        const r = await ensureTarget();
-        if (r) t = r;
-        if (t && embyActiveNow()) break; // Emby is in front — safe to play now
-        await delay(500);
-        if (i === 8) await (deps.launchApp?.() ?? deps.wake?.());
-      }
+      // A box that was awake (e.g. Emby already on its menu) is ready almost at
+      // once; only a cold/asleep box needs a real pause.
+      await delay(asleep ? 1500 : 400);
+      t = (await ensureTarget()) ?? t;
     } else if (!t) {
-      // Emby is active but no session resolved yet — brief poll.
       for (let i = 0; i < 8 && !t; i++) { await delay(1000); t = await ensureTarget(); }
     }
 
@@ -143,23 +150,37 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
       deps.flash('Could not reach the device. Open Emby on it and try again.');
       return;
     }
+
     const before = deps.snapshot?.() ?? null;
+    const send = async (tt: PlayTarget, settle: boolean) => {
+      await playItem(tt.sessionId, itemId, settle);
+      deps.flash(`Playing ${label} on ${tt.name}`);
+    };
+
     try {
-      // Skip the stop + settle wait right after a fresh launch: nothing is
-      // queued to interrupt, so it would only add latency.
-      await playItem(t.sessionId, itemId, !launched);
-      deps.flash(`Playing ${label} on ${t.name}`);
+      await send(t, playing);
     } catch (err) {
       deps.flash(`Could not start playback${err instanceof Error ? ': ' + err.message : ''}.`);
+    }
+
+    if (confidentTarget(t)) saveDeviceId(t);
+
+    if (!playing) {
+      // We had to launch Emby; the first PlayNow may have hit an app that was
+      // not ready. Confirm it started, and if not, relaunch and try once more.
+      if (!(await waitUntilPlaying())) {
+        await (deps.launchApp?.() ?? deps.wake?.());
+        await delay(1500);
+        const t2 = (await ensureTarget()) ?? t;
+        try { await send(t2, false); } catch { /* reported below on next play */ }
+        if (confidentTarget(t2)) saveDeviceId(t2);
+      }
       return;
     }
 
-    if (confidentTarget(t)) {
-      saveDeviceId(t);
-      return;
-    }
-    // Best-effort guess — verify in the background and self-correct.
-    verifyAndCorrect(t, itemId, label, before).catch(() => {});
+    // Emby was already playing and this is a non-confident guess — keep the
+    // existing cross-room self-correction (never bounce a confident match).
+    if (!confidentTarget(t)) verifyAndCorrect(t, itemId, label, before).catch(() => {});
   }
 
   async function verifyAndCorrect(

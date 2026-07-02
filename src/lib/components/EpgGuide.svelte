@@ -166,27 +166,22 @@
 
   async function play(p: Programme) {
     let t = await ensureTarget();
-    let launched = false;
+    // app_id=Emby means Emby is in front AND playing — a quick channel switch.
+    // At Emby's menu app_id is empty, so this is false and we take the launch
+    // path, but the play-then-verify in doPlay keeps that fast when Emby is ready.
+    const playing = embyActiveNow();
 
-    if (appleTvEntity && !embyActiveNow()) {
-      // Emby isn't foreground (closed, asleep, or only a stale session lingers).
-      // Launch it, then play as soon as HA confirms Emby is in front. Only pay
-      // the wake pause when the box is actually asleep — if it is already awake
-      // we launch instantly.
-      launched = true;
+    if (appleTvEntity && !playing) {
       waking = true;
       flash('Starting Emby…');
       const snap = entitySnap();
       const asleep = !snap || ['off', 'standby', 'unavailable'].includes(snap.state);
       if (asleep) await launchEmby(appleTvEntity);
       else await launchEmbyApp(appleTvEntity);
-      for (let i = 0; i < 20; i++) {
-        const r = await ensureTarget();
-        if (r) t = r;
-        if (t && embyActiveNow()) break; // Emby is in front — safe to play now
-        await delay(500);
-        if (i === 8) launchEmbyApp(appleTvEntity);
-      }
+      // A box that was awake (e.g. Emby already on its menu) is ready almost at
+      // once; only a cold/asleep box needs a real pause.
+      await delay(asleep ? 1500 : 400);
+      t = (await ensureTarget()) ?? t;
       waking = false;
     } else if (!t) {
       // Emby is active but no session resolved yet — brief poll.
@@ -197,7 +192,19 @@
       flash('Could not reach the device. Open Emby on it and try again.');
       return;
     }
-    await doPlay(t, p, !launched);
+    await doPlay(t, p, playing);
+  }
+
+  // Poll HA until the Apple TV is actually playing (our PlayNow landed).
+  // Iteration-based so it terminates under injected no-op delays in tests.
+  async function waitUntilPlaying(): Promise<boolean> {
+    for (let i = 0; i < 10; i++) { // ~4s at 400ms
+      const e = $entities[appleTvEntity];
+      if (e && (e.state === 'playing' || e.state === 'paused' || isEmbyForeground(e.attributes)))
+        return true;
+      await delay(400);
+    }
+    return false;
   }
 
   // Snapshot the key HA entity attributes we use to detect a state change.
@@ -213,32 +220,42 @@
     };
   }
 
-  async function doPlay(t: PlayTarget, p: Programme, settle = true) {
+  async function doPlay(t: PlayTarget, p: Programme, wasPlaying: boolean) {
     // Capture state before so we can detect change after.
     const before = entitySnap();
 
+    async function send(tt: PlayTarget, settle: boolean) {
+      // Skip the stop + settle wait unless Emby was already playing a queue that
+      // a bare PlayNow might not interrupt.
+      await playChannel(tt.sessionId, p.channelId, settle);
+      flash(`Playing ${channelName(p.channelId)} on ${tt.name}`);
+    }
+
     try {
-      // Skip the stop + settle wait right after a fresh launch: nothing is
-      // queued to interrupt, so it would only add latency.
-      await playChannel(t.sessionId, p.channelId, settle);
-      flash(`Playing ${channelName(p.channelId)} on ${t.name}`);
+      await send(t, wasPlaying);
     } catch (err) {
       flash(`Could not start playback${err instanceof Error ? ': ' + err.message : ''}.`);
+    }
+
+    if (confidentTarget(t)) saveDeviceId(t);
+
+    if (!wasPlaying) {
+      // We had to launch Emby, so the first PlayNow may have hit an app that was
+      // not ready yet (Emby at its menu is ready at once; a cold launch is not).
+      // Confirm it actually started; if not, relaunch and try once more.
+      if (!(await waitUntilPlaying())) {
+        await launchEmbyApp(appleTvEntity);
+        await delay(1500);
+        const t2 = (await ensureTarget()) ?? t;
+        try { await send(t2, false); } catch {}
+        if (confidentTarget(t2)) saveDeviceId(t2);
+      }
       return;
     }
 
-    // When the target was positively identified (known IP, or its name matches
-    // this room's player) we trust it: just lock the binding in. We must NOT
-    // bounce to another session, or a slow-to-report Apple TV would send the
-    // Living Room guide to the Conservatory.
-    if (confidentTarget(t)) {
-      saveDeviceId(t);
-      return;
-    }
-
-    // Otherwise this was a best-effort guess — verify in the background and
-    // self-correct if this room's own TV didn't respond.
-    verifyAndCorrect(t, p, before).catch(() => {});
+    // Emby was already playing and this is a non-confident guess — keep the
+    // existing cross-room self-correction (never bounce a confident match).
+    if (!confidentTarget(t)) verifyAndCorrect(t, p, before).catch(() => {});
   }
 
   async function verifyAndCorrect(
