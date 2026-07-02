@@ -3,7 +3,7 @@
   import { icons } from '$lib/icons';
   import { entities } from '$lib/stores';
   import { getChannels, getGuide, findPlayTarget, listPlayTargets, playChannel } from '$lib/emby/client';
-  import { launchEmby, mediaSelectSource, embySourceName } from '$lib/services';
+  import { launchEmby, launchEmbyApp } from '$lib/services';
   import type { Channel, Programme, PlayTarget } from '$lib/emby/types';
 
   // The room's Apple TV display name — hint for session matching when other signals fail.
@@ -157,8 +157,8 @@
         await delay(1500);
         const t = await findPlayTarget(appleTvHint, appleTvIp, storedDeviceId, nowPlayingTitle);
         if (t) { target = t; saveDeviceId(t); return t; }
-        // Nudge the launch once more in case the first select_source was dropped.
-        if (i === 8) mediaSelectSource(appleTvEntity, embySource || embySourceName(appleTvEntity));
+        // Nudge the launch once more in case the first attempt was dropped.
+        if (i === 8) launchEmbyApp(appleTvEntity);
       }
       return null;
     } finally {

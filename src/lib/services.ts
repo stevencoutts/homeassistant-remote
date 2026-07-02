@@ -146,11 +146,33 @@ export function embySourceName(id: string): string {
   return 'Emby';
 }
 
+// Bundle identifier of the Emby app on tvOS. We launch by bundle id via
+// media_player.play_media (type 'app') rather than select_source, because the
+// Apple TV integration frequently leaves source_list empty (its app list never
+// gets fetched), which makes name-based select_source a silent no-op. play_media
+// with the bundle id does not depend on that list. Confirmed working on the
+// Living Room Apple TV; override per-device via launchEmby's appId argument if a
+// future tvOS build changes it.
+export const EMBY_APPLE_TV_APP_ID = 'emby.media.emby-tvos';
+
+// Launch the Emby app by bundle id (no wake, no wait). Errors are swallowed; the
+// caller polls for the resulting Emby session.
+export async function launchEmbyApp(id: string, appId = EMBY_APPLE_TV_APP_ID): Promise<void> {
+  const conn = getConnection();
+  if (!conn) return; // offline-mock: nothing to launch
+  const c = playMediaCall(id, appId, 'app');
+  try {
+    await callService(conn, c.domain, c.service, c.data, c.target);
+  } catch (err) {
+    console.error('Apple TV launch Emby failed', err);
+  }
+}
+
 // Wake an Apple TV and launch Emby on it. A cold or sleeping Apple TV ignores an
 // app-launch issued the instant it is woken, so we turn it on, wait for it to
-// come up, then select the Emby source. Errors are swallowed on purpose: the
+// come up, then launch Emby by bundle id. Errors are swallowed on purpose: the
 // caller polls for the Emby session and surfaces a failure if none appears.
-export async function launchEmby(id: string, waitMs = 3000): Promise<void> {
+export async function launchEmby(id: string, waitMs = 3000, appId = EMBY_APPLE_TV_APP_ID): Promise<void> {
   const conn = getConnection();
   if (!conn) return; // offline-mock: nothing to wake
   const on = mediaTurnOnCall(id);
@@ -160,12 +182,7 @@ export async function launchEmby(id: string, waitMs = 3000): Promise<void> {
     console.error('Apple TV turn_on failed', err);
   }
   await new Promise((r) => setTimeout(r, waitMs));
-  const src = selectSourceCall(id, embySourceName(id));
-  try {
-    await callService(conn, src.domain, src.service, src.data, src.target);
-  } catch (err) {
-    console.error('Apple TV select_source (Emby) failed', err);
-  }
+  await launchEmbyApp(id, appId);
 }
 export function toggleSwitch(id: string) {
   const on = get(entities)[id]?.state === 'on';

@@ -19,7 +19,9 @@ import {
   setLights,
   lightsCall,
   anyLightOn,
-  mediaPlayPause
+  mediaPlayPause,
+  launchEmbyApp,
+  EMBY_APPLE_TV_APP_ID
 } from './services';
 import { callService } from 'home-assistant-js-websocket';
 import { entities } from './stores';
@@ -235,5 +237,33 @@ describe('mediaPlayPause', () => {
     entities.set({ 'media_player.x': { entity_id: 'media_player.x', state: 'paused', attributes: {} } });
     mediaPlayPause('media_player.x');
     expect(callService).toHaveBeenCalledWith({}, 'media_player', 'media_play', {}, { entity_id: 'media_player.x' });
+  });
+});
+
+describe('launchEmbyApp', () => {
+  let mockGetConnection: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    const connModule = await import('./ha/connection');
+    mockGetConnection = connModule.getConnection as ReturnType<typeof vi.fn>;
+    vi.mocked(callService).mockClear();
+  });
+
+  it('launches Emby by bundle id via play_media type app', async () => {
+    mockGetConnection.mockReturnValue({} as object);
+    await launchEmbyApp('media_player.living_room_apple_tv');
+    expect(callService).toHaveBeenCalledWith(
+      {},
+      'media_player',
+      'play_media',
+      { media_content_id: EMBY_APPLE_TV_APP_ID, media_content_type: 'app' },
+      { entity_id: 'media_player.living_room_apple_tv' }
+    );
+  });
+
+  it('does nothing when offline (no connection)', async () => {
+    mockGetConnection.mockReturnValue(null);
+    await launchEmbyApp('media_player.living_room_apple_tv');
+    expect(callService).not.toHaveBeenCalled();
   });
 });
