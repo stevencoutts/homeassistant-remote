@@ -160,36 +160,38 @@
 
   async function play(p: Programme) {
     let t = await ensureTarget();
+    let launched = false;
 
     if (appleTvEntity && !embyActiveNow()) {
       // Emby isn't foreground (closed, asleep, or only a stale session lingers).
       // Launch it, then play as soon as HA confirms Emby is in front. Only pay
       // the wake pause when the box is actually asleep — if it is already awake
       // we launch instantly.
+      launched = true;
       waking = true;
       flash('Starting Emby…');
       const snap = entitySnap();
       const asleep = !snap || ['off', 'standby', 'unavailable'].includes(snap.state);
       if (asleep) await launchEmby(appleTvEntity);
       else await launchEmbyApp(appleTvEntity);
-      for (let i = 0; i < 12; i++) {
-        await delay(1000);
+      for (let i = 0; i < 20; i++) {
         const r = await ensureTarget();
         if (r) t = r;
         if (t && embyActiveNow()) break; // Emby is in front — safe to play now
-        if (i === 5) launchEmbyApp(appleTvEntity);
+        await delay(500);
+        if (i === 8) launchEmbyApp(appleTvEntity);
       }
       waking = false;
     } else if (!t) {
       // Emby is active but no session resolved yet — brief poll.
-      for (let i = 0; i < 8 && !t; i++) { await delay(1500); t = await ensureTarget(); }
+      for (let i = 0; i < 8 && !t; i++) { await delay(1000); t = await ensureTarget(); }
     }
 
     if (!t) {
       flash('Could not reach the device. Open Emby on it and try again.');
       return;
     }
-    await doPlay(t, p);
+    await doPlay(t, p, !launched);
   }
 
   // Snapshot the key HA entity attributes we use to detect a state change.
@@ -205,12 +207,14 @@
     };
   }
 
-  async function doPlay(t: PlayTarget, p: Programme) {
+  async function doPlay(t: PlayTarget, p: Programme, settle = true) {
     // Capture state before so we can detect change after.
     const before = entitySnap();
 
     try {
-      await playChannel(t.sessionId, p.channelId);
+      // Skip the stop + settle wait right after a fresh launch: nothing is
+      // queued to interrupt, so it would only add latency.
+      await playChannel(t.sessionId, p.channelId, settle);
       flash(`Playing ${channelName(p.channelId)} on ${t.name}`);
     } catch (err) {
       flash(`Could not start playback${err instanceof Error ? ': ' + err.message : ''}.`);

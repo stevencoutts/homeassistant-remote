@@ -52,7 +52,8 @@ describe('createPlaybackController', () => {
 
     await c.play('item-9', 'Salt and Stone');
 
-    expect(playItem).toHaveBeenCalledWith('sess1', 'item-9');
+    // No snapshot -> treated as not-active -> launches, so settle=false.
+    expect(playItem).toHaveBeenCalledWith('sess1', 'item-9', false);
     // Confident match (name contains hint) -> binding persisted.
     expect(store.get('emby_binding:media_player.lounge')).toContain('dev-1');
     expect(flash).toHaveBeenCalledWith(expect.stringContaining('Salt and Stone'));
@@ -100,7 +101,8 @@ describe('createPlaybackController', () => {
     await c.play('item-1', 'A Film');
 
     expect(wake).not.toHaveBeenCalled();
-    expect(playItem).toHaveBeenCalledWith('s', 'item-1');
+    // Emby already active -> no launch -> keep the stop+settle (settle=true).
+    expect(playItem).toHaveBeenCalledWith('s', 'item-1', true);
   });
 
   it('launches Emby first when it is not the foreground app (stale session)', async () => {
@@ -125,7 +127,8 @@ describe('createPlaybackController', () => {
     // Device is 'idle' (awake), so it launches Emby without the wake pause.
     expect(wake).toHaveBeenCalled();
     expect(flash).toHaveBeenCalledWith(expect.stringContaining('Emby'));
-    expect(playItem).toHaveBeenCalledWith('s', 'item-2');
+    // Fresh launch -> skip the stop+settle (settle=false).
+    expect(playItem).toHaveBeenCalledWith('s', 'item-2', false);
   });
 
   it('reports a failure when no device can be reached', async () => {

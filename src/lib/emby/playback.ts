@@ -109,27 +109,29 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
 
   async function play(itemId: string, label: string): Promise<void> {
     let t = await ensureTarget();
+    let launched = false;
 
     if (deps.appleTvEntity && !embyActiveNow()) {
       // Emby isn't foreground (closed, asleep, or only a stale session lingers).
       // Launch it, then play as soon as HA confirms Emby is in front. Only pay
       // the wake pause when the box is actually asleep — if it is already awake
       // we launch instantly.
+      launched = true;
       deps.flash('Starting Emby…');
       const snap = deps.snapshot?.() ?? null;
       const asleep = !snap || ['off', 'standby', 'unavailable'].includes(snap.state);
       if (asleep) await deps.wake?.();
       else await (deps.launchApp?.() ?? deps.wake?.());
-      for (let i = 0; i < 12; i++) {
-        await delay(1000);
+      for (let i = 0; i < 20; i++) {
         const r = await ensureTarget();
         if (r) t = r;
         if (t && embyActiveNow()) break; // Emby is in front — safe to play now
-        if (i === 5) await (deps.launchApp?.() ?? deps.wake?.());
+        await delay(500);
+        if (i === 8) await (deps.launchApp?.() ?? deps.wake?.());
       }
     } else if (!t) {
       // Emby is active but no session resolved yet — brief poll.
-      for (let i = 0; i < 8 && !t; i++) { await delay(1500); t = await ensureTarget(); }
+      for (let i = 0; i < 8 && !t; i++) { await delay(1000); t = await ensureTarget(); }
     }
 
     if (!t) {
@@ -138,7 +140,9 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
     }
     const before = deps.snapshot?.() ?? null;
     try {
-      await playItem(t.sessionId, itemId);
+      // Skip the stop + settle wait right after a fresh launch: nothing is
+      // queued to interrupt, so it would only add latency.
+      await playItem(t.sessionId, itemId, !launched);
       deps.flash(`Playing ${label} on ${t.name}`);
     } catch (err) {
       deps.flash(`Could not start playback${err instanceof Error ? ': ' + err.message : ''}.`);

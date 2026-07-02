@@ -372,14 +372,22 @@ export async function stopSession(sessionId: string): Promise<void> {
 const STOP_SETTLE_MS = 600;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export async function playChannel(sessionId: string, channelId: string): Promise<void> {
+export async function playChannel(
+  sessionId: string,
+  channelId: string,
+  settle = true
+): Promise<void> {
   if (!(await enabled())) return; // mock: no-op
   // Clear any active play queue first. The Emby Apple TV client (and some
   // others) keep the rest of a series queued; a remote PlayNow sent mid-queue
   // can be ignored, leaving the client to roll on to the next episode instead
   // of switching. Stopping first makes the client idle so PlayNow is honoured.
-  await stopSession(sessionId);
-  await sleep(STOP_SETTLE_MS);
+  // Skipped (settle=false) when Emby was just launched fresh — nothing is queued
+  // to stop, so the stop + settle wait is pure latency.
+  if (settle) {
+    await stopSession(sessionId);
+    await sleep(STOP_SETTLE_MS);
+  }
   const q = new URLSearchParams({ ItemIds: channelId, PlayCommand: 'PlayNow' });
   const res = await fetch(`/emby/Sessions/${sessionId}/Playing?${q}`, { method: 'POST' });
   if (!res.ok) throw new Error(`Emby play -> ${res.status}`);
@@ -561,6 +569,6 @@ export async function getEpisodes(seriesId: string, seasonId: string): Promise<M
 
 // Play an on-demand item (film or episode) on a session. Same POST shape as
 // playChannel; named separately for call-site clarity.
-export async function playItem(sessionId: string, itemId: string): Promise<void> {
-  return playChannel(sessionId, itemId);
+export async function playItem(sessionId: string, itemId: string, settle = true): Promise<void> {
+  return playChannel(sessionId, itemId, settle);
 }
