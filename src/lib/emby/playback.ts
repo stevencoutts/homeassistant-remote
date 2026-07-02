@@ -20,8 +20,9 @@ export interface PlaybackDeps {
   appleTvIp?: string;
   appleTvEntity?: string;
   flash: (msg: string) => void;
-  // Turn the device on and select the Emby source (HA service calls).
-  wake?: () => void;
+  // Wake the device and launch Emby (HA service calls). May be async so the
+  // controller can wait for the box to come up before polling for its session.
+  wake?: () => void | Promise<void>;
   // Current HA state for the device, used to verify playback actually landed.
   snapshot?: () => EntitySnap | null;
   // The title HA reports the device is playing via Emby, if any.
@@ -94,11 +95,13 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
       return fresh;
     }
 
-    // No sessions at all — try to wake the device, then poll for it.
+    // No matching session — this room's Apple TV has Emby closed (or is asleep).
+    // Wake it and launch Emby, then poll for the session to register.
     if (!deps.appleTvEntity) return null;
-    deps.flash('Starting Emby on the device…');
-    deps.wake?.();
-    for (let i = 0; i < 12; i++) {
+    deps.flash('Waking the TV and starting Emby…');
+    await deps.wake?.();
+    // ~27 s: covers wake + app launch + the session registering with Emby.
+    for (let i = 0; i < 18; i++) {
       await delay(1500);
       const t = await findPlayTarget(deps.appleTvHint, deps.appleTvIp, storedDeviceId, npt);
       if (t) {
@@ -106,6 +109,8 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
         saveDeviceId(t);
         return t;
       }
+      // Nudge the launch once more in case the first attempt was dropped.
+      if (i === 8) await deps.wake?.();
     }
     return null;
   }

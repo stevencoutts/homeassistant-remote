@@ -12,6 +12,7 @@ import {
   selectSourceCall,
   playMediaCall,
   shuffleCall,
+  embySourceName,
   setLightBrightness,
   setVolume,
   setCoverPosition,
@@ -71,6 +72,27 @@ describe('service-call builders', () => {
     expect(lightsCall(['light.a'], false)).toEqual({
       domain: 'light', service: 'turn_off', data: {}, target: { entity_id: ['light.a'] }
     });
+  });
+});
+
+describe('embySourceName', () => {
+  it('picks the Emby entry from the device source_list, however it is spelled', () => {
+    entities.set({
+      'media_player.atv': {
+        entity_id: 'media_player.atv',
+        state: 'on',
+        attributes: { source_list: ['Netflix', 'Emby for Apple TV', 'iPlayer'] }
+      }
+    });
+    expect(embySourceName('media_player.atv')).toBe('Emby for Apple TV');
+  });
+
+  it('falls back to "Emby" when the source_list is missing (device asleep)', () => {
+    entities.set({
+      'media_player.atv': { entity_id: 'media_player.atv', state: 'off', attributes: {} }
+    });
+    expect(embySourceName('media_player.atv')).toBe('Emby');
+    expect(embySourceName('media_player.unknown')).toBe('Emby');
   });
 });
 

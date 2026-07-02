@@ -133,6 +133,40 @@ export function mediaTurnOn(id: string) {
 export function mediaSelectSource(id: string, source: string) {
   dispatch(selectSourceCall(id, source));
 }
+
+// Resolve the app name Emby is listed under in a device's source_list, with a
+// fallback to the common name when the list is unavailable (e.g. the Apple TV
+// is asleep and HA has not yet reported its installed apps).
+export function embySourceName(id: string): string {
+  const list = get(entities)[id]?.attributes.source_list;
+  if (Array.isArray(list)) {
+    const m = list.find((s) => /emby/i.test(String(s)));
+    if (m) return String(m);
+  }
+  return 'Emby';
+}
+
+// Wake an Apple TV and launch Emby on it. A cold or sleeping Apple TV ignores an
+// app-launch issued the instant it is woken, so we turn it on, wait for it to
+// come up, then select the Emby source. Errors are swallowed on purpose: the
+// caller polls for the Emby session and surfaces a failure if none appears.
+export async function launchEmby(id: string, waitMs = 3000): Promise<void> {
+  const conn = getConnection();
+  if (!conn) return; // offline-mock: nothing to wake
+  const on = mediaTurnOnCall(id);
+  try {
+    await callService(conn, on.domain, on.service, on.data, on.target);
+  } catch (err) {
+    console.error('Apple TV turn_on failed', err);
+  }
+  await new Promise((r) => setTimeout(r, waitMs));
+  const src = selectSourceCall(id, embySourceName(id));
+  try {
+    await callService(conn, src.domain, src.service, src.data, src.target);
+  } catch (err) {
+    console.error('Apple TV select_source (Emby) failed', err);
+  }
+}
 export function toggleSwitch(id: string) {
   const on = get(entities)[id]?.state === 'on';
   dispatch(switchToggleCall(id), (e) => ({ ...e, state: on ? 'off' : 'on' }));

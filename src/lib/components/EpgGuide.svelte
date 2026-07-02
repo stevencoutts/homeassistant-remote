@@ -3,7 +3,7 @@
   import { icons } from '$lib/icons';
   import { entities } from '$lib/stores';
   import { getChannels, getGuide, findPlayTarget, listPlayTargets, playChannel } from '$lib/emby/client';
-  import { mediaTurnOn, mediaSelectSource } from '$lib/services';
+  import { launchEmby, mediaSelectSource, embySourceName } from '$lib/services';
   import type { Channel, Programme, PlayTarget } from '$lib/emby/types';
 
   // The room's Apple TV display name — hint for session matching when other signals fail.
@@ -145,17 +145,20 @@
     const fresh = await findPlayTarget(appleTvHint, appleTvIp, storedDeviceId, nowPlayingTitle);
     if (fresh) { target = fresh; return fresh; }
 
-    // No sessions at all — try to wake the device.
+    // No matching session — this room's Apple TV has Emby closed (or is asleep).
+    // Wake it and launch Emby, then poll for the session to register.
     if (!appleTvEntity) return null;
     waking = true;
-    flash('Starting Emby on the device…');
-    mediaTurnOn(appleTvEntity);
-    if (embySource) mediaSelectSource(appleTvEntity, embySource);
+    flash('Waking the TV and starting Emby…');
+    await launchEmby(appleTvEntity);
     try {
-      for (let i = 0; i < 12; i++) {
+      // ~27 s: covers wake + app launch + the session registering with Emby.
+      for (let i = 0; i < 18; i++) {
         await delay(1500);
         const t = await findPlayTarget(appleTvHint, appleTvIp, storedDeviceId, nowPlayingTitle);
         if (t) { target = t; saveDeviceId(t); return t; }
+        // Nudge the launch once more in case the first select_source was dropped.
+        if (i === 8) mediaSelectSource(appleTvEntity, embySource || embySourceName(appleTvEntity));
       }
       return null;
     } finally {
