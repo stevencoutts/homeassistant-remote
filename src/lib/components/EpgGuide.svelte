@@ -46,14 +46,20 @@
     catch {}
   }
 
+  // True when HA reports Emby is the foreground app on this Apple TV. The apple_tv
+  // integration exposes this via app_id (bundle id) and app_name — there is no
+  // `source` attribute — so those are what we must read.
+  function isEmbyForeground(attrs: Record<string, unknown>): boolean {
+    return /emby/i.test(String(attrs.app_id ?? '')) || /emby/i.test(String(attrs.app_name ?? ''));
+  }
+
   // If the Apple TV is currently playing something via Emby, use the title to
   // match the Emby session precisely — more reliable than name guessing.
   $: nowPlayingTitle = (() => {
     if (!appleTvEntity) return undefined;
     const e = $entities[appleTvEntity];
     if (!e || e.state !== 'playing') return undefined;
-    const src = String(e.attributes.source ?? '').toLowerCase();
-    if (!src.includes('emby')) return undefined;
+    if (!isEmbyForeground(e.attributes)) return undefined;
     return e.attributes.media_title as string | undefined;
   })();
 
@@ -154,8 +160,8 @@
   // is actually running: Emby keeps a session listed for a while after the app
   // is closed, so playing to a matched session would hit a dead client.
   function embyActiveNow(): boolean {
-    const s = entitySnap();
-    return !!s && /emby/i.test(s.source);
+    const e = appleTvEntity ? $entities[appleTvEntity] : undefined;
+    return !!e && isEmbyForeground(e.attributes);
   }
 
   async function play(p: Programme) {

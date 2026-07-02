@@ -13,6 +13,10 @@ export interface EntitySnap {
   source: string;
   title: string;
   art: string;
+  // Foreground app on the Apple TV (from HA app_id / app_name). This — not the
+  // non-existent `source` attribute — is how we tell Emby is actually running.
+  appId?: string;
+  appName?: string;
 }
 
 export interface PlaybackDeps {
@@ -86,7 +90,8 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
   // is closed, so playing to a matched session would hit a dead client.
   function embyActiveNow(): boolean {
     const s = deps.snapshot?.() ?? null;
-    return !!s && /emby/i.test(s.source);
+    if (!s) return false;
+    return /emby/i.test(s.appId ?? '') || /emby/i.test(s.appName ?? '') || /emby/i.test(s.source);
   }
 
   // Resolve this room's Emby session, if one is currently listed. Resolve-only:

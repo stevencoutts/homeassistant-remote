@@ -22,12 +22,15 @@
   export let onClose: () => void = () => {};
 
   // --- Device targeting (shared controller) ---
+  // Emby foreground is reported via app_id / app_name (there is no `source`).
+  const isEmbyForeground = (attrs: Record<string, unknown>): boolean =>
+    /emby/i.test(String(attrs.app_id ?? '')) || /emby/i.test(String(attrs.app_name ?? ''));
+
   $: nowPlayingTitle = (() => {
     if (!appleTvEntity) return undefined;
     const e = $entities[appleTvEntity];
     if (!e || e.state !== 'playing') return undefined;
-    const src = String(e.attributes.source ?? '').toLowerCase();
-    if (!src.includes('emby')) return undefined;
+    if (!isEmbyForeground(e.attributes)) return undefined;
     return e.attributes.media_title as string | undefined;
   })();
 
@@ -38,7 +41,9 @@
       state: e.state,
       source: String(e.attributes.source ?? ''),
       title: String(e.attributes.media_title ?? ''),
-      art: String(e.attributes.entity_picture ?? '')
+      art: String(e.attributes.entity_picture ?? ''),
+      appId: String(e.attributes.app_id ?? ''),
+      appName: String(e.attributes.app_name ?? '')
     };
   }
 
