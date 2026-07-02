@@ -112,15 +112,23 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
     return fresh;
   }
 
-  // Poll HA until the Apple TV is actually playing (our PlayNow landed).
-  // Iteration-based so it terminates under injected no-op delays in tests.
-  async function waitUntilPlaying(): Promise<boolean> {
-    for (let i = 0; i < 10; i++) { // ~4s at 400ms
+  // Poll HA until our PlayNow visibly landed. HA only flips to state=playing once
+  // Emby has finished buffering (which can take 10s+ for a transcoded stream), so
+  // the budget must outlast that, and we also accept an earlier signal — the app
+  // coming to the foreground or the media title changing — so we confirm as soon
+  // as Emby reacts rather than waiting for the first frame. Iteration-based so it
+  // terminates under injected no-op delays in tests.
+  async function waitUntilPlaying(before: EntitySnap | null): Promise<boolean> {
+    for (let i = 0; i < 24; i++) { // ~15s, longer than Emby's stream start
       const s = deps.snapshot?.() ?? null;
-      if (s && (s.state === 'playing' || s.state === 'paused' ||
-                /emby/i.test(s.appId ?? '') || /emby/i.test(s.appName ?? '')))
-        return true;
-      await delay(400);
+      if (s) {
+        const active =
+          s.state === 'playing' || s.state === 'paused' ||
+          /emby/i.test(s.appId ?? '') || /emby/i.test(s.appName ?? '');
+        const titleChanged = !!s.title && s.title !== (before?.title ?? '');
+        if (active || titleChanged) return true;
+      }
+      await delay(650);
     }
     return false;
   }
@@ -168,7 +176,7 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
     if (!playing) {
       // We had to launch Emby; the first PlayNow may have hit an app that was
       // not ready. Confirm it started, and if not, relaunch and try once more.
-      if (!(await waitUntilPlaying())) {
+      if (!(await waitUntilPlaying(before))) {
         await (deps.launchApp?.() ?? deps.wake?.());
         await delay(1500);
         const t2 = (await ensureTarget()) ?? t;

@@ -195,14 +195,21 @@
     await doPlay(t, p, playing);
   }
 
-  // Poll HA until the Apple TV is actually playing (our PlayNow landed).
-  // Iteration-based so it terminates under injected no-op delays in tests.
-  async function waitUntilPlaying(): Promise<boolean> {
-    for (let i = 0; i < 10; i++) { // ~4s at 400ms
+  // Poll HA until our PlayNow visibly landed. HA only flips to state=playing once
+  // Emby has finished buffering (10s+ for a transcoded stream), so the budget must
+  // outlast that; we also accept an earlier signal — Emby coming to the foreground
+  // or the media title changing — to confirm as soon as Emby reacts. Iteration-
+  // based so it terminates under injected no-op delays in tests.
+  async function waitUntilPlaying(before: ReturnType<typeof entitySnap>): Promise<boolean> {
+    for (let i = 0; i < 24; i++) { // ~15s, longer than Emby's stream start
       const e = $entities[appleTvEntity];
-      if (e && (e.state === 'playing' || e.state === 'paused' || isEmbyForeground(e.attributes)))
-        return true;
-      await delay(400);
+      if (e) {
+        const active = e.state === 'playing' || e.state === 'paused' || isEmbyForeground(e.attributes);
+        const title = String(e.attributes.media_title ?? '');
+        const titleChanged = !!title && title !== (before?.title ?? '');
+        if (active || titleChanged) return true;
+      }
+      await delay(650);
     }
     return false;
   }
@@ -243,7 +250,7 @@
       // We had to launch Emby, so the first PlayNow may have hit an app that was
       // not ready yet (Emby at its menu is ready at once; a cold launch is not).
       // Confirm it actually started; if not, relaunch and try once more.
-      if (!(await waitUntilPlaying())) {
+      if (!(await waitUntilPlaying(before))) {
         await launchEmbyApp(appleTvEntity);
         await delay(1500);
         const t2 = (await ensureTarget()) ?? t;
