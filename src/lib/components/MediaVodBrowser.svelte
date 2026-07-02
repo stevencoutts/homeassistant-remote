@@ -11,7 +11,7 @@
     getEpisodes
   } from '$lib/emby/client';
   import { createPlaybackController, type EntitySnap } from '$lib/emby/playback';
-  import { launchEmby } from '$lib/services';
+  import { launchEmby, launchEmbyApp } from '$lib/services';
   import type { MediaItem, MediaLibrary } from '$lib/emby/types';
 
   // Same props as the EPG guide so the card passes identical values.
@@ -48,6 +48,7 @@
     appleTvEntity,
     flash,
     wake: () => (appleTvEntity ? launchEmby(appleTvEntity) : undefined),
+    launchApp: () => (appleTvEntity ? launchEmbyApp(appleTvEntity) : undefined),
     snapshot,
     nowPlayingTitle: () => nowPlayingTitle
   });

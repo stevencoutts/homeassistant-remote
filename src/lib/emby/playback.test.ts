@@ -122,8 +122,9 @@ describe('createPlaybackController', () => {
 
     await c.play('item-2', 'A Show');
 
+    // Device is 'idle' (awake), so it launches Emby without the wake pause.
     expect(wake).toHaveBeenCalled();
-    expect(flash).toHaveBeenCalledWith(expect.stringContaining('Waking'));
+    expect(flash).toHaveBeenCalledWith(expect.stringContaining('Emby'));
     expect(playItem).toHaveBeenCalledWith('s', 'item-2');
   });
 

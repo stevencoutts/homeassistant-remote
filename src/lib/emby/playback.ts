@@ -20,9 +20,11 @@ export interface PlaybackDeps {
   appleTvIp?: string;
   appleTvEntity?: string;
   flash: (msg: string) => void;
-  // Wake the device and launch Emby (HA service calls). May be async so the
-  // controller can wait for the box to come up before polling for its session.
+  // Wake the device (from sleep) and launch Emby. Includes a short pause for the
+  // box to come up, so only use it when the device is actually asleep.
   wake?: () => void | Promise<void>;
+  // Launch Emby without waking — instant, for a device that is already awake.
+  launchApp?: () => void | Promise<void>;
   // Current HA state for the device, used to verify playback actually landed.
   snapshot?: () => EntitySnap | null;
   // The title HA reports the device is playing via Emby, if any.
@@ -110,16 +112,20 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
 
     if (deps.appleTvEntity && !embyActiveNow()) {
       // Emby isn't foreground (closed, asleep, or only a stale session lingers).
-      // Launch it, give it time to connect, then re-resolve the live session.
-      deps.flash('Waking the TV and starting Emby…');
-      await deps.wake?.();
-      await delay(6000);
+      // Launch it, then play as soon as HA confirms Emby is in front. Only pay
+      // the wake pause when the box is actually asleep — if it is already awake
+      // we launch instantly.
+      deps.flash('Starting Emby…');
+      const snap = deps.snapshot?.() ?? null;
+      const asleep = !snap || ['off', 'standby', 'unavailable'].includes(snap.state);
+      if (asleep) await deps.wake?.();
+      else await (deps.launchApp?.() ?? deps.wake?.());
       for (let i = 0; i < 12; i++) {
+        await delay(1000);
         const r = await ensureTarget();
-        if (r && embyActiveNow()) { t = r; break; }
-        t = r ?? t;
-        await delay(1500);
-        if (i === 5) await deps.wake?.();
+        if (r) t = r;
+        if (t && embyActiveNow()) break; // Emby is in front — safe to play now
+        if (i === 5) await (deps.launchApp?.() ?? deps.wake?.());
       }
     } else if (!t) {
       // Emby is active but no session resolved yet — brief poll.

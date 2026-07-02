@@ -163,16 +163,20 @@
 
     if (appleTvEntity && !embyActiveNow()) {
       // Emby isn't foreground (closed, asleep, or only a stale session lingers).
-      // Launch it, give it time to connect, then re-resolve the live session.
+      // Launch it, then play as soon as HA confirms Emby is in front. Only pay
+      // the wake pause when the box is actually asleep — if it is already awake
+      // we launch instantly.
       waking = true;
-      flash('Waking the TV and starting Emby…');
-      await launchEmby(appleTvEntity);
-      await delay(6000);
+      flash('Starting Emby…');
+      const snap = entitySnap();
+      const asleep = !snap || ['off', 'standby', 'unavailable'].includes(snap.state);
+      if (asleep) await launchEmby(appleTvEntity);
+      else await launchEmbyApp(appleTvEntity);
       for (let i = 0; i < 12; i++) {
+        await delay(1000);
         const r = await ensureTarget();
-        if (r && embyActiveNow()) { t = r; break; }
-        t = r ?? t;
-        await delay(1500);
+        if (r) t = r;
+        if (t && embyActiveNow()) break; // Emby is in front — safe to play now
         if (i === 5) launchEmbyApp(appleTvEntity);
       }
       waking = false;
