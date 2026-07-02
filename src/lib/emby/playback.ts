@@ -78,6 +78,17 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
     return a.includes(h) || h.includes(a);
   }
 
+  // True when HA reports Emby is the foreground app on this room's Apple TV.
+  // This — not the mere existence of an Emby session — is what tells us the app
+  // is actually running: Emby keeps a session listed for a while after the app
+  // is closed, so playing to a matched session would hit a dead client.
+  function embyActiveNow(): boolean {
+    const s = deps.snapshot?.() ?? null;
+    return !!s && /emby/i.test(s.source);
+  }
+
+  // Resolve this room's Emby session, if one is currently listed. Resolve-only:
+  // it never launches anything, so it is safe to call for the header display.
   async function ensureTarget(): Promise<PlayTarget | null> {
     let storedDeviceId = loadDeviceId();
     // Drop a stale binding whose device is no longer an active session.
@@ -90,33 +101,31 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
     }
     const npt = deps.nowPlayingTitle?.();
     const fresh = await findPlayTarget(deps.appleTvHint, deps.appleTvIp, storedDeviceId, npt);
-    if (fresh) {
-      target = fresh;
-      return fresh;
-    }
-
-    // No matching session — this room's Apple TV has Emby closed (or is asleep).
-    // Wake it and launch Emby, then poll for the session to register.
-    if (!deps.appleTvEntity) return null;
-    deps.flash('Waking the TV and starting Emby…');
-    await deps.wake?.();
-    // ~27 s: covers wake + app launch + the session registering with Emby.
-    for (let i = 0; i < 18; i++) {
-      await delay(1500);
-      const t = await findPlayTarget(deps.appleTvHint, deps.appleTvIp, storedDeviceId, npt);
-      if (t) {
-        target = t;
-        saveDeviceId(t);
-        return t;
-      }
-      // Nudge the launch once more in case the first attempt was dropped.
-      if (i === 8) await deps.wake?.();
-    }
-    return null;
+    if (fresh) target = fresh;
+    return fresh;
   }
 
   async function play(itemId: string, label: string): Promise<void> {
-    const t = await ensureTarget();
+    let t = await ensureTarget();
+
+    if (deps.appleTvEntity && !embyActiveNow()) {
+      // Emby isn't foreground (closed, asleep, or only a stale session lingers).
+      // Launch it, give it time to connect, then re-resolve the live session.
+      deps.flash('Waking the TV and starting Emby…');
+      await deps.wake?.();
+      await delay(6000);
+      for (let i = 0; i < 12; i++) {
+        const r = await ensureTarget();
+        if (r && embyActiveNow()) { t = r; break; }
+        t = r ?? t;
+        await delay(1500);
+        if (i === 5) await deps.wake?.();
+      }
+    } else if (!t) {
+      // Emby is active but no session resolved yet — brief poll.
+      for (let i = 0; i < 8 && !t; i++) { await delay(1500); t = await ensureTarget(); }
+    }
+
     if (!t) {
       deps.flash('Could not reach the device. Open Emby on it and try again.');
       return;

@@ -82,6 +82,51 @@ describe('createPlaybackController', () => {
     expect(store.get('emby_binding:media_player.lounge')).toBeUndefined();
   });
 
+  it('plays directly, without launching, when Emby is already the active app', async () => {
+    vi.mocked(findPlayTarget).mockResolvedValue({
+      sessionId: 's', name: 'Living Room Apple TV', deviceId: 'd'
+    });
+    const wake = vi.fn(() => Promise.resolve());
+    const flash = vi.fn();
+    const c = createPlaybackController({
+      appleTvHint: 'Living Room Apple TV',
+      appleTvEntity: 'media_player.lounge',
+      flash,
+      wake,
+      delayMs: noDelay,
+      snapshot: () => ({ state: 'playing', source: 'Emby', title: 'x', art: '' })
+    });
+
+    await c.play('item-1', 'A Film');
+
+    expect(wake).not.toHaveBeenCalled();
+    expect(playItem).toHaveBeenCalledWith('s', 'item-1');
+  });
+
+  it('launches Emby first when it is not the foreground app (stale session)', async () => {
+    // A session is matched, but HA shows the Apple TV is not running Emby — the
+    // session is stale, so we must launch before playing.
+    vi.mocked(findPlayTarget).mockResolvedValue({
+      sessionId: 's', name: 'Living Room Apple TV', deviceId: 'd'
+    });
+    const wake = vi.fn(() => Promise.resolve());
+    const flash = vi.fn();
+    const c = createPlaybackController({
+      appleTvHint: 'Living Room Apple TV',
+      appleTvEntity: 'media_player.lounge',
+      flash,
+      wake,
+      delayMs: noDelay,
+      snapshot: () => ({ state: 'idle', source: '', title: '', art: '' })
+    });
+
+    await c.play('item-2', 'A Show');
+
+    expect(wake).toHaveBeenCalled();
+    expect(flash).toHaveBeenCalledWith(expect.stringContaining('Waking'));
+    expect(playItem).toHaveBeenCalledWith('s', 'item-2');
+  });
+
   it('reports a failure when no device can be reached', async () => {
     vi.mocked(findPlayTarget).mockResolvedValue(null);
     const flash = vi.fn();
