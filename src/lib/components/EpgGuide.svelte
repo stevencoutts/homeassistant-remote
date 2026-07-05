@@ -66,7 +66,7 @@
   const HALF = 30 * 60_000;
   const PX_PER_MIN = 5;
   const HOURS = 5;
-  const COL = 132; // channel-label column width
+  const COL = 88; // channel-label column width (logo + number)
   const ROW = 64;
 
   // Window starts at the current half-hour and spans HOURS hours.
@@ -358,10 +358,10 @@
         {#each channels as ch (ch.id)}
           <div class="epg-row" style="height:{ROW}px">
             <div class="epg-chan" style="width:{COL}px">
-              {#if ch.logo}<img src={ch.logo} alt="" />{/if}
+              {#if ch.logo}<img src={ch.logo} alt={ch.name} />{/if}
               <div class="epg-chan-text">
                 {#if ch.number}<span class="epg-num">{ch.number}</span>{/if}
-                <span class="epg-name">{ch.name}</span>
+                {#if !ch.logo}<span class="epg-name">{ch.name}</span>{/if}
               </div>
             </div>
             <div class="epg-track" style="width:{totalWidth}px">
@@ -522,7 +522,7 @@
     min-width: 0;
   }
   .epg-num {
-    font-size: 0.7rem;
+    font-size: 0.8rem;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
