@@ -45,6 +45,38 @@ describe('deriveRooms', () => {
     expect(room.soundModes?.map((m) => m.name).sort()).toEqual(['Night Sound', 'Speech']);
   });
 
+  it('pairs a media player with the remote entity on the same device', () => {
+    const reg: Registries = {
+      ...empty,
+      areas: [{ area_id: 'living', name: 'Living', icon: null, floor_id: null }],
+      devices: [{ id: 'dev1', area_id: 'living' }],
+      entities: [
+        ent('media_player.apple_tv', { device_id: 'dev1', original_name: 'Apple TV', platform: 'apple_tv' }),
+        ent('remote.apple_tv', { device_id: 'dev1', original_name: 'Apple TV', platform: 'apple_tv' }),
+        ent('media_player.sonos_beam', { area_id: 'living', original_name: 'Sonos' })
+      ]
+    };
+    const [room] = deriveRooms(reg, states);
+    const appleTv = room.media?.find((m) => m.entity === 'media_player.apple_tv');
+    const sonos = room.media?.find((m) => m.entity === 'media_player.sonos_beam');
+    // Apple TV's back key is 'menu'; a speaker gets no remote at all.
+    expect(appleTv?.remote).toEqual({ entity: 'remote.apple_tv', back: 'menu' });
+    expect(sonos?.remote).toBeUndefined();
+  });
+
+  it('pairs by object id when the registry has no device, and uses back on Android TV', () => {
+    const reg: Registries = {
+      ...empty,
+      areas: [{ area_id: 'living', name: 'Living', icon: null, floor_id: null }],
+      entities: [
+        ent('media_player.lounge_tv', { area_id: 'living', original_name: 'Lounge TV' }),
+        ent('remote.lounge_tv', { area_id: 'living', platform: 'androidtv_remote' })
+      ]
+    };
+    const [room] = deriveRooms(reg, states);
+    expect(room.media?.[0].remote).toEqual({ entity: 'remote.lounge_tv', back: 'back' });
+  });
+
   it('collects user-facing switches as power, excluding sound-mode switches', () => {
     const reg: Registries = {
       ...empty,

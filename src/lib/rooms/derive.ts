@@ -1,5 +1,5 @@
 import type { Registries, EntityEntry } from '$lib/ha/registries';
-import type { EntityMap, Room } from '$lib/types';
+import type { EntityMap, NamedEntity, Room } from '$lib/types';
 import { mapAreaIcon } from './iconMap';
 
 const domainOf = (id: string) => id.split('.')[0];
@@ -18,6 +18,13 @@ function deviceIp(url: string | null | undefined): string | undefined {
   try { return new URL(url).hostname || undefined; } catch { return undefined; }
 }
 
+// The command that means "back one screen" on a remote.* entity, by integration.
+// pyatv (apple_tv) has no 'back' — 'menu' is its back button. Android/Google TV
+// and most others use 'back'.
+function backCommandFor(platform: string | null | undefined): string {
+  return platform === 'apple_tv' ? 'menu' : 'back';
+}
+
 export function deriveRooms(reg: Registries, states: EntityMap): Room[] {
   const deviceArea = new Map(reg.devices.map((d) => [d.id, d.area_id]));
   // device id → IP (from configuration_url); used to match Apple TV to Emby session
@@ -27,6 +34,25 @@ export function deriveRooms(reg: Registries, states: EntityMap): Room[] {
     if (ip) deviceIpMap.set(d.id, ip);
   }
   const floorLevel = new Map(reg.floors.map((f) => [f.floor_id, f.level ?? NO_FLOOR]));
+
+  // remote.* entities, indexed by the device they belong to and by their object
+  // id, so a media player can be paired with the remote for the same box. The
+  // Apple TV and Android TV integrations create both from one device; where a
+  // device id is missing, the shared object id (media_player.lounge_tv →
+  // remote.lounge_tv) is a reliable fallback.
+  const remoteByDevice = new Map<string, { entity: string; back: string }>();
+  const remoteByObjectId = new Map<string, { entity: string; back: string }>();
+  for (const e of reg.entities) {
+    if (domainOf(e.entity_id) !== 'remote') continue;
+    if (e.hidden_by || e.disabled_by) continue;
+    const rec = { entity: e.entity_id, back: backCommandFor(e.platform) };
+    if (e.device_id && !remoteByDevice.has(e.device_id)) remoteByDevice.set(e.device_id, rec);
+    const objectId = e.entity_id.split('.')[1];
+    if (objectId && !remoteByObjectId.has(objectId)) remoteByObjectId.set(objectId, rec);
+  }
+  const remoteFor = (e: EntityEntry) =>
+    (e.device_id ? remoteByDevice.get(e.device_id) : undefined) ??
+    remoteByObjectId.get(e.entity_id.split('.')[1] ?? '');
 
   const areaOf = (e: EntityEntry): string | null =>
     e.area_id ?? (e.device_id ? deviceArea.get(e.device_id) ?? null : null);
@@ -136,9 +162,11 @@ export function deriveRooms(reg: Registries, states: EntityMap): Room[] {
     const allMedia = [...mediaEnts.values()]
       .map((e) => {
         const ip = e.device_id ? deviceIpMap.get(e.device_id) : undefined;
-        return ip
-          ? { name: displayName(e), entity: e.entity_id, ip }
-          : { name: displayName(e), entity: e.entity_id };
+        const remote = remoteFor(e);
+        const player: NamedEntity = { name: displayName(e), entity: e.entity_id };
+        if (ip) player.ip = ip;
+        if (remote) player.remote = remote;
+        return player;
       })
       .sort(byName);
     // Sonos exposes a room-level group player alongside individual speakers.

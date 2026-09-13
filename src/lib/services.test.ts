@@ -20,6 +20,7 @@ import {
   lightsCall,
   anyLightOn,
   mediaPlayPause,
+  sendRemoteCommand,
   launchEmbyApp,
   EMBY_APPLE_TV_APP_ID
 } from './services';
@@ -237,6 +238,28 @@ describe('mediaPlayPause', () => {
     entities.set({ 'media_player.x': { entity_id: 'media_player.x', state: 'paused', attributes: {} } });
     mediaPlayPause('media_player.x');
     expect(callService).toHaveBeenCalledWith({}, 'media_player', 'media_play', {}, { entity_id: 'media_player.x' });
+  });
+});
+
+describe('sendRemoteCommand', () => {
+  let mockGetConnection: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    const connModule = await import('./ha/connection');
+    mockGetConnection = connModule.getConnection as ReturnType<typeof vi.fn>;
+    mockGetConnection.mockReturnValue({} as object);
+    vi.mocked(callService).mockClear();
+  });
+
+  it('sends the command to the remote entity', () => {
+    sendRemoteCommand('remote.living_room_apple_tv', 'menu');
+    expect(callService).toHaveBeenCalledWith(
+      {},
+      'remote',
+      'send_command',
+      { command: 'menu' },
+      { entity_id: 'remote.living_room_apple_tv' }
+    );
   });
 });
 

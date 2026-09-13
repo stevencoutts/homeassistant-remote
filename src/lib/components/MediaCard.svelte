@@ -12,7 +12,8 @@
     mediaMute,
     toggleSoundMode,
     playFavourite,
-    toggleShuffle
+    toggleShuffle,
+    sendRemoteCommand
   } from '$lib/services';
   import { loadFavourites, type Favourite } from '$lib/ha/favourites';
   import EpgGuide from './EpgGuide.svelte';
@@ -115,6 +116,11 @@
     ? (($entities[shuffleTarget]?.attributes.supported_features ?? 0) & 32) !== 0
     : false;
   $: shuffled = !!(shuffleTarget && $entities[shuffleTarget]?.attributes.shuffle);
+
+  // Back on the device's own remote (Apple TV 'menu', Android TV 'back'). Only
+  // shown when the selected player's device exposes a remote.* entity, so Sonos
+  // and other speakers never get the button.
+  $: backRemote = players[selectedIdx]?.remote;
 
   // --- Plex track rating (thumbs up/down) ---
   // Resolve the now-playing track's Plex rating when the track changes; only
@@ -377,6 +383,17 @@
     <button class="t-btn" disabled={idle} aria-label="Next" on:click={() => mediaNext(entity)}>
       {@html icons.next}
     </button>
+    {#if backRemote}
+      <button
+        class="t-btn back"
+        disabled={idle}
+        aria-label="Back"
+        title="Back"
+        on:click={() => sendRemoteCommand(backRemote.entity, backRemote.back)}
+      >
+        {@html icons.back}
+      </button>
+    {/if}
   </div>
 
   <div class="vol-row">
@@ -472,6 +489,17 @@
   .t-btn.shuffle :global(svg) {
     width: 22px;
     height: 22px;
+  }
+  /* Back mirrors shuffle on the right, so prev/play/next stay centred. */
+  .t-btn.back {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .t-btn.back :global(svg) {
+    width: 24px;
+    height: 24px;
   }
   .t-btn.on {
     color: var(--accent);

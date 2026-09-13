@@ -8,6 +8,10 @@ export interface NamedEntity {
   // Device IP, populated for TV media players so the Emby guide can match by
   // RemoteEndPoint rather than guessing from the device name.
   ip?: string;
+  // The remote.* entity that belongs to the same device, when the integration
+  // exposes one (Apple TV, Android/Google TV). `back` is the command that means
+  // "go back one screen" on that platform — Apple TV calls it 'menu'.
+  remote?: { entity: string; back: string };
 }
 
 export interface Room {

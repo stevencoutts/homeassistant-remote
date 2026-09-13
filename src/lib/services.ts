@@ -42,6 +42,11 @@ export const playMediaCall = (id: string, contentId: string, contentType: string
   call('media_player', 'play_media', id, { media_content_id: contentId, media_content_type: contentType });
 export const shuffleCall = (id: string, shuffle: boolean) =>
   call('media_player', 'shuffle_set', id, { shuffle });
+// Navigation on the device itself (Apple TV / Android TV), via its remote.*
+// entity. `command` is the platform's own name for the key, e.g. 'menu' on
+// Apple TV, 'back' on Android TV.
+export const remoteCommandCall = (id: string, command: string) =>
+  call('remote', 'send_command', id, { command });
 
 // --- Dispatcher: live HA when connected, optimistic local mutation when offline-mock ---
 function dispatch(c: ServiceCall, optimistic?: (e: EntityState) => EntityState) {
@@ -97,6 +102,11 @@ export function playFavourite(id: string, contentId: string, contentType: string
 // Toggle shuffle on the now-playing card; reflects HA's `shuffle` attribute.
 export function toggleShuffle(id: string, on: boolean) {
   dispatch(shuffleCall(id, on), (e) => ({ ...e, attributes: { ...e.attributes, shuffle: on } }));
+}
+// Press a key on the device's own remote (no optimistic state: HA reports the
+// result through the media player's attributes).
+export function sendRemoteCommand(id: string, command: string) {
+  dispatch(remoteCommandCall(id, command));
 }
 // Neutral alias used by the media browser; same play path as favourites.
 export function playMedia(id: string, contentId: string, contentType: string) {

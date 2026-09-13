@@ -97,6 +97,10 @@ Each card type renders only if the room config includes entities of that type.
 
 - Now-playing block: artwork (`entity_picture` if available, else a placeholder), title, artist/subtitle, source name.
 - Transport: previous, play/pause, next. Play/pause reflects `state` (playing/paused/idle).
+- Back: for players whose device also exposes a `remote.*` entity (Apple TV,
+  Android/Google TV), a back key at the right of the transport row calls
+  `remote.send_command` with the platform's own back command (`menu` on Apple
+  TV, `back` elsewhere). Hidden for speakers, which have no remote entity.
 - Volume slider (`media_player.volume_set`, 0 to 100%).
 - Card hidden for rooms with no media player.
 - Gracefully handle `unavailable`/`off` players (show an idle state, disable transport).
