@@ -4,6 +4,7 @@ import { request as httpsRequest } from 'node:https';
 import sirv from 'sirv';
 import { WebSocketServer, WebSocket } from 'ws';
 import { bridge } from './bridge.js';
+import { proxyTarget, originAllowed, EMBY_RULES, PLEX_RULES } from './guard.js';
 
 const PORT = Number(process.env.PORT) || 8080;
 const HA_URL = process.env.HA_URL;
@@ -25,7 +26,7 @@ const plexEnabled = Boolean(PLEX_URL && PLEX_TOKEN);
 
 const serve = sirv('build', { single: true, etag: true });
 
-const server = createServer((req, res) => {
+function handle(req, res) {
   if (req.url === '/config.json') {
     res.setHeader('content-type', 'application/json');
     res.setHeader('cache-control', 'no-cache');
@@ -36,7 +37,8 @@ const server = createServer((req, res) => {
   // server-side. Forwards method (GET for lookups, PUT for /:/rate), query and
   // body. Asks Plex for JSON (it defaults to XML).
   if (plexEnabled && req.url?.startsWith('/plex/')) {
-    const target = new URL(req.url.slice('/plex'.length), PLEX_URL);
+    const target = proxyTarget(req.method, req.url, '/plex', PLEX_URL, PLEX_RULES);
+    if (!target) return void res.writeHead(403).end();
     if (!target.searchParams.has('X-Plex-Token')) target.searchParams.set('X-Plex-Token', PLEX_TOKEN);
     const lib = target.protocol === 'https:' ? httpsRequest : httpRequest;
     const where = `${target.protocol}//${target.host}${target.pathname}`;
@@ -69,7 +71,8 @@ const server = createServer((req, res) => {
   // Proxy Emby Live TV API. /emby/<path> -> EMBY_URL/<path> with the API key
   // added server-side. Forwards method, query and body (POST for play commands).
   if (embyEnabled && req.url?.startsWith('/emby/')) {
-    const target = new URL(req.url.slice('/emby'.length), EMBY_URL);
+    const target = proxyTarget(req.method, req.url, '/emby', EMBY_URL, EMBY_RULES);
+    if (!target) return void res.writeHead(403).end();
     // Pass the key as both the header and the api_key query param. The query
     // form survives a reverse proxy that strips custom headers (a common cause
     // of 401s from the X-Emby-Token header alone).
@@ -119,6 +122,17 @@ const server = createServer((req, res) => {
     return;
   }
   serve(req, res);
+}
+
+// A malformed URL must not take the process down.
+const server = createServer((req, res) => {
+  try {
+    handle(req, res);
+  } catch (e) {
+    console.error(`[server] bad request: ${e.message}`);
+    if (!res.headersSent) res.writeHead(400);
+    res.end();
+  }
 });
 
 if (proxyEnabled) {
@@ -126,8 +140,13 @@ if (proxyEnabled) {
   const upstreamUrl = HA_URL.replace(/\/$/, '').replace(/^http/, 'ws') + '/api/websocket';
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (req, socket, head) => {
-    const { pathname } = new URL(req.url, 'http://localhost');
-    if (pathname !== '/api/websocket') {
+    let pathname;
+    try {
+      ({ pathname } = new URL(req.url, 'http://localhost'));
+    } catch {
+      pathname = null;
+    }
+    if (pathname !== '/api/websocket' || !originAllowed(req.headers)) {
       socket.destroy();
       return;
     }
