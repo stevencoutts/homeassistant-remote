@@ -97,14 +97,15 @@ export function deriveRooms(reg: Registries, states: EntityMap): Room[] {
     // Keep one per name, preferring the Hue entity.
     // ponytail: dedupes by name within an area; two real same-named lights collapse — rename them in HA if that bites.
     // Smart plugs / sockets are sometimes registered as light.* entities by their
-    // integration (e.g. Tuya). Detect them by entity_id containing 'plug' or
-    // 'socket' and redirect to the power array instead of lights.
-    const PLUG_RE = /plug|socket|outlet/i;
+    // integration (e.g. Tuya). Detect them by entity_id or name containing
+    // 'plug', 'socket', 'outlet', 'power' or 'sonos' (the plug feeding a
+    // speaker) and redirect to the power array instead of lights.
+    const PLUG_RE = /plug|socket|outlet|power|sonos/i;
     const lightEnts = new Map<string, EntityEntry>();
     const plugLights: EntityEntry[] = [];
     for (const e of ents) {
       if (domainOf(e.entity_id) !== 'light') continue;
-      if (PLUG_RE.test(e.entity_id)) { plugLights.push(e); continue; }
+      if (PLUG_RE.test(e.entity_id) || PLUG_RE.test(displayName(e))) { plugLights.push(e); continue; }
       const key = displayName(e).toLowerCase();
       const cur = lightEnts.get(key);
       if (!cur || (e.platform === 'hue' && cur.platform !== 'hue')) lightEnts.set(key, e);

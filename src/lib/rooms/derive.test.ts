@@ -259,3 +259,21 @@ describe('deriveRooms', () => {
     expect(names).toEqual(['FromFriendly', 'FromOriginal', 'Override', 'light.four'].sort());
   });
 });
+
+describe('deriveRooms smart plugs exposed as lights', () => {
+  it('puts a speaker power plug under power, not lights', () => {
+    const reg = {
+      floors: [],
+      areas: [{ area_id: 'kitchen', name: 'Kitchen', icon: null, floor_id: null }],
+      devices: [],
+      entities: [
+        { entity_id: 'light.kitchen_sonos', area_id: 'kitchen', original_name: 'Kitchen Sonos' },
+        { entity_id: 'light.0x1234', area_id: 'kitchen', original_name: 'Speaker Power' },
+        { entity_id: 'light.kitchen_spots', area_id: 'kitchen', original_name: 'Spots' }
+      ]
+    };
+    const [room] = deriveRooms(reg as never, {});
+    expect(room.power?.map((p) => p.entity).sort()).toEqual(['light.0x1234', 'light.kitchen_sonos']);
+    expect(room.lights?.map((l) => l.entity)).toEqual(['light.kitchen_spots']);
+  });
+});
