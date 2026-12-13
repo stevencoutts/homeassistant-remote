@@ -97,6 +97,10 @@ Each card type renders only if the room config includes entities of that type.
 
 - Now-playing block: artwork (`entity_picture` if available, else a placeholder), title, artist/subtitle, source name.
 - Transport: previous, play/pause, next. Play/pause reflects `state` (playing/paused/idle).
+- TV player: chosen by integration (`apple_tv`, `androidtv_remote`, `androidtv`,
+  `roku`), falling back to a TV-like name. The Emby client it maps to is
+  remembered against the HA device id.
+- Settings lists what each room resolved to (players, remote, Emby session).
 - Back: for players whose device also exposes a `remote.*` entity (Apple TV,
   Android/Google TV), a back key at the right of the transport row calls
   `remote.send_command` with the platform's own back command (`menu` on Apple

@@ -1,67 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { icons } from '$lib/icons';
-  import { entities } from '$lib/stores';
-  import { getChannels, getGuide, findPlayTarget, listPlayTargets, playChannel } from '$lib/emby/client';
-  import { launchEmby, launchEmbyApp } from '$lib/services';
+  import { getChannels, getGuide } from '$lib/emby/client';
+  import { createRoomPlayback } from '$lib/emby/room';
+  import type { NamedEntity } from '$lib/types';
   import type { Channel, Programme, PlayTarget } from '$lib/emby/types';
 
-  // The room's Apple TV display name — hint for session matching when other signals fail.
-  export let appleTvHint = '';
-  // Device IP from HA device registry configuration_url — used when present.
-  export let appleTvIp = '';
-  // The Apple TV's HA entity_id — used to wake the device AND as the localStorage key.
-  export let appleTvEntity = '';
-  // The Emby app's name in the Apple TV source list (for select_source).
-  export let embySource = 'Emby';
+  // The room's TV box: its name, IP and HA ids drive Emby session matching.
+  export let tv: NamedEntity | undefined = undefined;
   export let onClose: () => void = () => {};
-
-  // True when we can identify this room's device positively — by a known IP or
-  // by the target's name matching the room's player name. When confident we
-  // never bounce playback to "some other" TV during verification, which is what
-  // used to send the Living Room guide to the Conservatory Apple TV.
-  function confidentTarget(t: PlayTarget | null): boolean {
-    if (!t) return false;
-    if (appleTvIp) return true;
-    if (!appleTvHint) return false;
-    const a = t.name.toLowerCase();
-    const h = appleTvHint.toLowerCase();
-    return a.includes(h) || h.includes(a);
-  }
-
-  // --- Stable device binding (keyed by HA entity_id, not friendly name) ---
-  // Stores Emby's DeviceId (stable UUID per client install) so we never have to
-  // guess which session belongs to this room after the first successful play.
-  const bindingKey = `emby_binding:${appleTvEntity}`;
-
-  function loadDeviceId(): string | undefined {
-    try {
-      const raw = localStorage.getItem(bindingKey);
-      return raw ? (JSON.parse(raw) as { deviceId: string }).deviceId : undefined;
-    } catch { return undefined; }
-  }
-  function saveDeviceId(t: PlayTarget) {
-    if (!t.deviceId) return;
-    try { localStorage.setItem(bindingKey, JSON.stringify({ deviceId: t.deviceId })); }
-    catch {}
-  }
-
-  // True when HA reports Emby is the foreground app on this Apple TV. The apple_tv
-  // integration exposes this via app_id (bundle id) and app_name — there is no
-  // `source` attribute — so those are what we must read.
-  function isEmbyForeground(attrs: Record<string, unknown>): boolean {
-    return /emby/i.test(String(attrs.app_id ?? '')) || /emby/i.test(String(attrs.app_name ?? ''));
-  }
-
-  // If the Apple TV is currently playing something via Emby, use the title to
-  // match the Emby session precisely — more reliable than name guessing.
-  $: nowPlayingTitle = (() => {
-    if (!appleTvEntity) return undefined;
-    const e = $entities[appleTvEntity];
-    if (!e || e.state !== 'playing') return undefined;
-    if (!isEmbyForeground(e.attributes)) return undefined;
-    return e.attributes.media_title as string | undefined;
-  })();
 
   const HALF = 30 * 60_000;
   const PX_PER_MIN = 5;
@@ -89,12 +36,11 @@
   let toast = '';
   let toastTimer: ReturnType<typeof setTimeout>;
 
+  const controller = createRoomPlayback(tv, flash, (t) => (target = t));
+
   onMount(async () => {
-    // Resolve the target device using all available signals.
-    const storedDeviceId = loadDeviceId();
-    findPlayTarget(appleTvHint, appleTvIp, storedDeviceId, nowPlayingTitle)
-      .then((t) => { if (t) { target = t; saveDeviceId(t); } })
-      .catch((e) => console.error('Emby session lookup failed', e));
+    // Resolve the target device for the header.
+    controller.ensureTarget().catch((e) => console.error('Emby session lookup failed', e));
 
     try {
       channels = await getChannels();
@@ -132,186 +78,17 @@
   const isLive = (p: Programme) => p.start <= now && now < p.end;
   const channelName = (id: string) => channels.find((c) => c.id === id)?.name ?? 'channel';
 
-  const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
   let waking = false;
 
-  // Resolve this room's Emby session, if one is currently listed. Resolve-only:
-  // it never launches anything, so it is safe to call for the header display.
-  async function ensureTarget(): Promise<PlayTarget | null> {
-    let storedDeviceId = loadDeviceId();
-    // Validate the stored binding is still alive — if the DeviceId no longer
-    // appears in the current session list, it was stale (e.g. from a wrong
-    // first-use guess in a previous deploy). Clear it so we re-learn.
-    if (storedDeviceId) {
-      const live = await listPlayTargets();
-      if (!live.some((s) => s.deviceId === storedDeviceId)) {
-        try { localStorage.removeItem(bindingKey); } catch {}
-        storedDeviceId = undefined;
-      }
-    }
-    const fresh = await findPlayTarget(appleTvHint, appleTvIp, storedDeviceId, nowPlayingTitle);
-    if (fresh) target = fresh;
-    return fresh;
-  }
-
-  // True when HA reports Emby is the foreground app on this room's Apple TV.
-  // This — not the mere existence of an Emby session — is what tells us the app
-  // is actually running: Emby keeps a session listed for a while after the app
-  // is closed, so playing to a matched session would hit a dead client.
-  function embyActiveNow(): boolean {
-    const e = appleTvEntity ? $entities[appleTvEntity] : undefined;
-    return !!e && isEmbyForeground(e.attributes);
-  }
-
   async function play(p: Programme) {
-    let t = await ensureTarget();
-    // app_id=Emby means Emby is in front AND playing — a quick channel switch.
-    // At Emby's menu app_id is empty, so this is false and we take the launch
-    // path, but the play-then-verify in doPlay keeps that fast when Emby is ready.
-    const playing = embyActiveNow();
-
-    if (appleTvEntity && !playing) {
-      waking = true;
-      flash('Starting Emby…');
-      const snap = entitySnap();
-      const asleep = !snap || ['off', 'standby', 'unavailable'].includes(snap.state);
-      if (asleep) await launchEmby(appleTvEntity);
-      else await launchEmbyApp(appleTvEntity);
-      // A box that was awake (e.g. Emby already on its menu) is ready almost at
-      // once; only a cold/asleep box needs a real pause.
-      await delay(asleep ? 1500 : 400);
-      t = (await ensureTarget()) ?? t;
+    waking = true;
+    try {
+      await controller.play(p.channelId, channelName(p.channelId));
+    } finally {
       waking = false;
-    } else if (!t) {
-      // Emby is active but no session resolved yet — brief poll.
-      for (let i = 0; i < 8 && !t; i++) { await delay(1000); t = await ensureTarget(); }
-    }
-
-    if (!t) {
-      flash('Could not reach the device. Open Emby on it and try again.');
-      return;
-    }
-    await doPlay(t, p, playing);
-  }
-
-  // Poll HA until our PlayNow visibly landed. HA only flips to state=playing once
-  // Emby has finished buffering (10s+ for a transcoded stream), so the budget must
-  // outlast that; we also accept an earlier signal — Emby coming to the foreground
-  // or the media title changing — to confirm as soon as Emby reacts. Iteration-
-  // based so it terminates under injected no-op delays in tests.
-  async function waitUntilPlaying(before: ReturnType<typeof entitySnap>): Promise<boolean> {
-    for (let i = 0; i < 24; i++) { // ~15s, longer than Emby's stream start
-      const e = $entities[appleTvEntity];
-      if (e) {
-        const active = e.state === 'playing' || e.state === 'paused' || isEmbyForeground(e.attributes);
-        const title = String(e.attributes.media_title ?? '');
-        const titleChanged = !!title && title !== (before?.title ?? '');
-        if (active || titleChanged) return true;
-      }
-      await delay(650);
-    }
-    return false;
-  }
-
-  // Snapshot the key HA entity attributes we use to detect a state change.
-  // Returns null if the entity isn't in the store yet.
-  function entitySnap(): { state: string; source: string; title: string; art: string } | null {
-    const e = $entities[appleTvEntity];
-    if (!e) return null;
-    return {
-      state:  e.state,
-      source: String(e.attributes.source ?? ''),
-      title:  String(e.attributes.media_title ?? ''),
-      art:    String(e.attributes.entity_picture ?? '')
-    };
-  }
-
-  async function doPlay(t: PlayTarget, p: Programme, wasPlaying: boolean) {
-    // Capture state before so we can detect change after.
-    const before = entitySnap();
-
-    async function send(tt: PlayTarget, settle: boolean) {
-      // Skip the stop + settle wait unless Emby was already playing a queue that
-      // a bare PlayNow might not interrupt.
-      await playChannel(tt.sessionId, p.channelId, settle);
-      flash(`Playing ${channelName(p.channelId)} on ${tt.name}`);
-    }
-
-    try {
-      await send(t, wasPlaying);
-    } catch (err) {
-      flash(`Could not start playback${err instanceof Error ? ': ' + err.message : ''}.`);
-    }
-
-    if (confidentTarget(t)) saveDeviceId(t);
-
-    if (!wasPlaying) {
-      // We had to launch Emby, so the first PlayNow may have hit an app that was
-      // not ready yet (Emby at its menu is ready at once; a cold launch is not).
-      // Confirm it actually started; if not, relaunch and try once more.
-      if (!(await waitUntilPlaying(before))) {
-        await launchEmbyApp(appleTvEntity);
-        await delay(1500);
-        const t2 = (await ensureTarget()) ?? t;
-        try { await send(t2, false); } catch {}
-        if (confidentTarget(t2)) saveDeviceId(t2);
-      }
-      return;
-    }
-
-    // Emby was already playing and this is a non-confident guess — keep the
-    // existing cross-room self-correction (never bounce a confident match).
-    if (!confidentTarget(t)) verifyAndCorrect(t, p, before).catch(() => {});
-  }
-
-  async function verifyAndCorrect(
-    t: PlayTarget,
-    p: Programme,
-    before: ReturnType<typeof entitySnap>
-  ) {
-    if (!before) return; // entity unknown — can't verify
-
-    // Poll up to 8 s for the correct room's TV to update.
-    let changed = false;
-    for (let i = 0; i < 4; i++) {
-      await delay(2000);
-      const after = entitySnap();
-      if (
-        after &&
-        (after.state !== before.state ||
-         after.source !== before.source ||
-         after.title  !== before.title  ||
-         after.art    !== before.art)
-      ) {
-        changed = true;
-        break;
-      }
-    }
-
-    if (changed) {
-      // This room's TV changed — we had the right session. Lock it in.
-      saveDeviceId(t);
-      return;
-    }
-
-    // This room's TV didn't change — we may have played to the wrong device.
-    // Only correct when there is exactly one *other* video session; with
-    // several candidates we cannot tell which is this room's, so guessing again
-    // would just move playback to yet another wrong room.
-    try {
-      const all = await listPlayTargets();
-      const others = all.filter((s) => s.deviceId && s.deviceId !== t.deviceId);
-      if (others.length !== 1) return;
-      const other = others[0];
-      await playChannel(other.sessionId, p.channelId);
-      target = other;
-      saveDeviceId(other);
-      flash(`Playing ${channelName(p.channelId)} on ${other.name}`);
-    } catch {
-      // Silent — will retry on next play.
     }
   }
+
   function flash(msg: string) {
     toast = msg;
     clearTimeout(toastTimer);

@@ -1,4 +1,5 @@
 {
   "proxy": false,
-  "emby": true
+  "emby": false,
+  "plex": false
 }

@@ -20,26 +20,13 @@
   import MediaBrowser from './MediaBrowser.svelte';
   import MediaVodBrowser from './MediaVodBrowser.svelte';
   import type { NamedEntity } from '$lib/types';
+  import { findTvPlayer } from '$lib/media/tv';
 
   export let players: NamedEntity[];
   export let soundModes: NamedEntity[] = [];
 
-  // When Emby is enabled, any video player in the room can be the guide target.
-  // We prefer a player whose entity or friendly name hints at a TV/AV device,
-  // but fall back to the first player so rooms with generic entity IDs still work.
-  $: appleTv = players.find((p) =>
-    /apple.?tv|google.?tv|chromecast|fire.?tv|android.?tv|shield|roku/i.test(p.entity) ||
-    /apple.?tv|google.?tv|chromecast|fire.?tv|android.?tv|shield|roku/i.test(p.name)
-  ) ?? undefined;
-  // The Emby app's name as the player lists it, used to launch it via HA.
-  $: embySource = (() => {
-    const list = appleTv ? $entities[appleTv.entity]?.attributes.source_list : undefined;
-    if (Array.isArray(list)) {
-      const m = list.find((s) => /emby/i.test(String(s)));
-      if (m) return String(m);
-    }
-    return 'Emby';
-  })();
+  // The room's TV box, if any, is what TV Guide and Films & TV play to.
+  $: appleTv = findTvPlayer(players);
   let showGuide = false;
   let showBrowser = false;
   let showVod = false;
@@ -449,10 +436,7 @@
 
 {#if showGuide}
   <EpgGuide
-    appleTvHint={appleTv?.name ?? ''}
-    appleTvEntity={appleTv?.entity ?? ''}
-    appleTvIp={appleTv?.ip ?? ''}
-    {embySource}
+    tv={appleTv}
     onClose={() => (showGuide = false)}
   />
 {/if}
@@ -467,10 +451,7 @@
 
 {#if showVod}
   <MediaVodBrowser
-    appleTvHint={appleTv?.name ?? ''}
-    appleTvEntity={appleTv?.entity ?? ''}
-    appleTvIp={appleTv?.ip ?? ''}
-    {embySource}
+    tv={appleTv}
     onClose={() => (showVod = false)}
   />
 {/if}

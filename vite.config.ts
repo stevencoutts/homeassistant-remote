@@ -5,7 +5,8 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [
     sveltekit(),
-    // ponytail: minimal manifest only. Real icons, offline strategy and update flow are phase 5 polish.
+    // ponytail: manifest and icons only. The service worker is not registered:
+    // browsers need HTTPS for it, and offline caching is not designed yet.
     SvelteKitPWA({
       registerType: 'autoUpdate',
       manifest: {
@@ -16,7 +17,12 @@ export default defineConfig({
         background_color: '#0e1116',
         display: 'standalone',
         orientation: 'any',
-        start_url: '/'
+        start_url: '/',
+        icons: [
+          { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+        ]
       }
     })
   ]

@@ -1,9 +1,10 @@
 import type { PlayTarget } from './types';
 import { findPlayTarget, listPlayTargets, playItem } from './client';
+import { clearBinding, loadBinding, saveBinding } from './binding';
 
 // Shared "resolve this room's device and play to it" controller, lifted from the
 // EPG guide so the VOD browser does not duplicate the session logic. It owns the
-// stable device binding (Emby DeviceId in localStorage, keyed by HA entity_id),
+// stable device binding (Emby DeviceId in localStorage, keyed by HA device),
 // the wake-and-retry when no session is awake, and verify-and-correct when the
 // target was only a best-effort guess. Framework-agnostic; the UI passes
 // callbacks for toasts, waking the device and reading HA entity state.
@@ -23,6 +24,9 @@ export interface PlaybackDeps {
   appleTvHint?: string;
   appleTvIp?: string;
   appleTvEntity?: string;
+  haDeviceId?: string;
+  // Told whenever the Emby session being targeted changes.
+  onTarget?: (t: PlayTarget) => void;
   flash: (msg: string) => void;
   // Wake the device (from sleep) and launch Emby. Includes a short pause for the
   // box to come up, so only use it when the device is actually asleep.
@@ -45,31 +49,15 @@ export interface PlaybackController {
 
 export function createPlaybackController(deps: PlaybackDeps): PlaybackController {
   const delay = deps.delayMs ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const bindingKey = `emby_binding:${deps.appleTvEntity ?? ''}`;
+  const entity = deps.appleTvEntity ?? '';
   let target: PlayTarget | null = null;
 
-  function loadDeviceId(): string | undefined {
-    try {
-      const raw = localStorage.getItem(bindingKey);
-      return raw ? (JSON.parse(raw) as { deviceId: string }).deviceId : undefined;
-    } catch {
-      return undefined;
-    }
-  }
   function saveDeviceId(t: PlayTarget) {
-    if (!t.deviceId) return;
-    try {
-      localStorage.setItem(bindingKey, JSON.stringify({ deviceId: t.deviceId }));
-    } catch {
-      /* ignore */
-    }
+    if (t.deviceId) saveBinding(deps.haDeviceId, entity, t.deviceId);
   }
-  function clearBinding() {
-    try {
-      localStorage.removeItem(bindingKey);
-    } catch {
-      /* ignore */
-    }
+  function setTarget(t: PlayTarget) {
+    target = t;
+    deps.onTarget?.(t);
   }
 
   // True when we can identify this room's device positively — known IP, or the
@@ -97,18 +85,18 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
   // Resolve this room's Emby session, if one is currently listed. Resolve-only:
   // it never launches anything, so it is safe to call for the header display.
   async function ensureTarget(): Promise<PlayTarget | null> {
-    let storedDeviceId = loadDeviceId();
+    let storedDeviceId = loadBinding(deps.haDeviceId, entity);
     // Drop a stale binding whose device is no longer an active session.
     if (storedDeviceId) {
       const live = await listPlayTargets();
       if (!live.some((s) => s.deviceId === storedDeviceId)) {
-        clearBinding();
+        clearBinding(deps.haDeviceId, entity);
         storedDeviceId = undefined;
       }
     }
     const npt = deps.nowPlayingTitle?.();
     const fresh = await findPlayTarget(deps.appleTvHint, deps.appleTvIp, storedDeviceId, npt);
-    if (fresh) target = fresh;
+    if (fresh) setTarget(fresh);
     return fresh;
   }
 
@@ -225,7 +213,7 @@ export function createPlaybackController(deps: PlaybackDeps): PlaybackController
       if (others.length !== 1) return;
       const other = others[0];
       await playItem(other.sessionId, itemId);
-      target = other;
+      setTarget(other);
       saveDeviceId(other);
       deps.flash(`Playing ${label} on ${other.name}`);
     } catch {

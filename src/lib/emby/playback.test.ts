@@ -56,7 +56,7 @@ describe('createPlaybackController', () => {
 
     expect(playItem).toHaveBeenCalledWith('sess1', 'item-9', true);
     // Confident match (name contains hint) -> binding persisted.
-    expect(store.get('emby_binding:media_player.lounge')).toContain('dev-1');
+    expect(store.get('room-remote:emby:media_player.lounge')).toContain('dev-1');
     expect(flash).toHaveBeenCalledWith(expect.stringContaining('Salt and Stone'));
   });
 
@@ -82,6 +82,7 @@ describe('createPlaybackController', () => {
     const t = await c.ensureTarget();
     expect(t?.deviceId).toBe('new-dev');
     expect(store.get('emby_binding:media_player.lounge')).toBeUndefined();
+    expect(store.get('room-remote:emby:media_player.lounge')).toBeUndefined();
   });
 
   it('plays directly, without launching, when Emby is already the active app', async () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { showSettings, rooms, hiddenRooms, visibleRooms } from '$lib/stores';
+  import RoomDetails from './RoomDetails.svelte';
   import { loadCredentials, saveCredentials, credentialsValid, clearCredentials } from '$lib/ha/auth';
   import { connectLive, startMock, disconnect } from '$lib/ha/connection';
 
@@ -53,7 +54,12 @@
 
 <div class="settings-overlay">
   <div class="settings-card">
-    <h1>Room Remote — Setup</h1>
+    <div class="head">
+      <h1>Room Remote — Setup</h1>
+      {#if $rooms.length}
+        <button type="button" class="ghost" onclick={() => showSettings.set(false)}>Close</button>
+      {/if}
+    </div>
 
     <label for="ha-url">Home Assistant URL</label>
     <input
@@ -105,6 +111,7 @@
           </label>
         {/each}
       </div>
+      <RoomDetails />
     {/if}
   </div>
 </div>
@@ -114,14 +121,16 @@
     position: fixed;
     inset: 0;
     z-index: 10;
-    display: grid;
-    place-items: center;
+    display: flex;
+    overflow-y: auto;
     padding: 24px;
     background: var(--bg);
   }
   .settings-card {
     width: 100%;
     max-width: 420px;
+    margin: auto;
+    height: max-content;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -129,6 +138,12 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     padding: 24px;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
   h1 {
     font-size: 1.2rem;

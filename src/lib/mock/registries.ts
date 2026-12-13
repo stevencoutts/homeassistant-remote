@@ -14,6 +14,7 @@ interface Seed {
   media?: string;
   covers?: string[];
   power?: string[];
+  tv?: string; // object id of an Apple TV in the room
 }
 
 interface SeedWithFloor extends Seed {
@@ -26,7 +27,7 @@ const SEEDS: SeedWithFloor[] = [
     area: 'living', name: 'Living Room', icon: 'mdi:sofa', floor: 'f0', level: 0,
     lights: ['Ceiling', 'Lamps', 'TV backlight'],
     scenes: ['Bright', 'Movie', 'Evening', 'Off'],
-    climate: 'living_room', media: 'living_sonos', covers: ['Blinds'],
+    climate: 'living_room', media: 'living_sonos', tv: 'living_apple_tv', covers: ['Blinds'],
     power: ['TV socket', 'Fan']
   },
   {
@@ -78,6 +79,9 @@ export function mockRegistries(): Registries {
     s.scenes.forEach((n) => entities.push(ent(`scene.${s.area}_${slug(n)}`, s.area, n)));
     if (s.climate) entities.push(ent(`climate.${s.climate}`, s.area, s.name));
     if (s.media) entities.push(ent(`media_player.${s.media}`, s.area, s.name));
+    if (s.tv) {
+      entities.push({ ...ent(`media_player.${s.tv}`, s.area, `${s.name} TV`), platform: 'apple_tv' });
+    }
     s.covers?.forEach((n) => entities.push(ent(`cover.${s.area}_${slug(n)}`, s.area, n)));
     s.power?.forEach((n) => entities.push(ent(`switch.${s.area}_${slug(n)}`, s.area, n)));
   }

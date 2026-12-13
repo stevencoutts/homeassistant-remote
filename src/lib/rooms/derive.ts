@@ -1,6 +1,7 @@
 import type { Registries, EntityEntry } from '$lib/ha/registries';
 import type { EntityMap, NamedEntity, Room } from '$lib/types';
 import { mapAreaIcon } from './iconMap';
+import { isTvPlatform } from '$lib/media/tv';
 
 const domainOf = (id: string) => id.split('.')[0];
 // Sonos Night Sound / Speech Enhancement, shown on the media card. These are
@@ -148,6 +149,7 @@ export function deriveRooms(reg: Registries, states: EntityMap): Room[] {
       const st = states[e.entity_id];
       let s = 0;
       if (e.platform === 'sonos') s += 4;
+      if (isTvPlatform(e.platform)) s += 2;
       const gm = st?.attributes?.group_members;
       if (Array.isArray(gm) && gm[0] === e.entity_id) s += 2; // coordinator
       if (st?.state === 'playing') s += 1;
@@ -167,6 +169,8 @@ export function deriveRooms(reg: Registries, states: EntityMap): Room[] {
         const player: NamedEntity = { name: displayName(e), entity: e.entity_id };
         if (ip) player.ip = ip;
         if (remote) player.remote = remote;
+        if (e.platform) player.platform = e.platform;
+        if (e.device_id) player.deviceId = e.device_id;
         return player;
       })
       .sort(byName);
@@ -174,7 +178,10 @@ export function deriveRooms(reg: Registries, states: EntityMap): Room[] {
     // Drop it if it matches the area name (e.g. "Living Room") but only when
     // other players remain — if it's the only/last player, keep it.
     const areaNameLc = area.name.toLowerCase();
-    const mediaWithout = allMedia.filter((p) => p.name.toLowerCase() !== areaNameLc);
+    // A TV box named after its room is a real device, not a group: keep it.
+    const mediaWithout = allMedia.filter(
+      (p) => isTvPlatform(p.platform) || p.name.toLowerCase() !== areaNameLc
+    );
     // Only drop the area-named player (Sonos room group) when ≥2 individual
     // speakers remain — if only 1 is left, the area-named entity IS the real
     // speaker (e.g. a single Sonos in the conservatory named "Conservatory").

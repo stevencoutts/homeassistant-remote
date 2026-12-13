@@ -47,7 +47,9 @@ Leave `.env` unset to serve static-only (each device enters its own credentials)
 
 Set `EMBY_URL` and `EMBY_API_KEY` in `.env` to enable two buttons on the media
 card in any room that has a TV/AV player (Apple TV, Google/Android TV, Fire TV,
-Chromecast, Shield, Roku). The container proxies Emby under `/emby/*` and injects
+Chromecast, Shield, Roku). TV boxes are recognised by their integration (Apple TV,
+Android TV, Roku), or by name for others such as Cast. Settings → "What each room
+picked" shows the players and Emby session each room resolved to. The container proxies Emby under `/emby/*` and injects
 the API key server-side, so it never reaches a browser (same pattern as the HA
 token). Create the key in Emby under Settings → Advanced → API Keys.
 
@@ -99,6 +101,16 @@ token as `X-Plex-Token` in a Plex Web request.
 control HA (the blast radius of the wall switches it replaces, on a trusted LAN).
 Do not expose it to the internet without fronting it with auth (reverse-proxy
 basic auth, Cloudflare Access, etc.).
+
+## Tests
+
+```
+npm test              # unit tests
+npm run check         # type check
+npm run test:e2e      # builds the app and drives its demo in Chromium
+```
+
+The first end-to-end run needs `npx playwright install chromium`.
 
 ## Configuration
 

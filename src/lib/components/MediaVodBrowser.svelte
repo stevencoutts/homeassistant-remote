@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { icons } from '$lib/icons';
-  import { entities } from '$lib/stores';
   import {
     getLibraries,
     getContinueWatching,
@@ -10,53 +9,16 @@
     getSeasons,
     getEpisodes
   } from '$lib/emby/client';
-  import { createPlaybackController, type EntitySnap } from '$lib/emby/playback';
-  import { launchEmby, launchEmbyApp } from '$lib/services';
+  import { createRoomPlayback } from '$lib/emby/room';
+  import type { NamedEntity } from '$lib/types';
   import type { MediaItem, MediaLibrary } from '$lib/emby/types';
 
   // Same props as the EPG guide so the card passes identical values.
-  export let appleTvHint = '';
-  export let appleTvIp = '';
-  export let appleTvEntity = '';
-  export let embySource = 'Emby';
+  export let tv: NamedEntity | undefined = undefined;
   export let onClose: () => void = () => {};
 
   // --- Device targeting (shared controller) ---
-  // Emby foreground is reported via app_id / app_name (there is no `source`).
-  const isEmbyForeground = (attrs: Record<string, unknown>): boolean =>
-    /emby/i.test(String(attrs.app_id ?? '')) || /emby/i.test(String(attrs.app_name ?? ''));
-
-  $: nowPlayingTitle = (() => {
-    if (!appleTvEntity) return undefined;
-    const e = $entities[appleTvEntity];
-    if (!e || e.state !== 'playing') return undefined;
-    if (!isEmbyForeground(e.attributes)) return undefined;
-    return e.attributes.media_title as string | undefined;
-  })();
-
-  function snapshot(): EntitySnap | null {
-    const e = $entities[appleTvEntity];
-    if (!e) return null;
-    return {
-      state: e.state,
-      source: String(e.attributes.source ?? ''),
-      title: String(e.attributes.media_title ?? ''),
-      art: String(e.attributes.entity_picture ?? ''),
-      appId: String(e.attributes.app_id ?? ''),
-      appName: String(e.attributes.app_name ?? '')
-    };
-  }
-
-  const controller = createPlaybackController({
-    appleTvHint,
-    appleTvIp,
-    appleTvEntity,
-    flash,
-    wake: () => (appleTvEntity ? launchEmby(appleTvEntity) : undefined),
-    launchApp: () => (appleTvEntity ? launchEmbyApp(appleTvEntity) : undefined),
-    snapshot,
-    nowPlayingTitle: () => nowPlayingTitle
-  });
+  const controller = createRoomPlayback(tv, flash);
 
   // --- Navigation ---
   type Frame =
