@@ -25,7 +25,7 @@ describe('request builders', () => {
     const body = buildGuideBody('u1', ['a', 'b'], start, end);
     expect(body).toMatchObject({
       UserId: 'u1',
-      ChannelIds: ['a', 'b'],
+      ChannelIds: 'a,b',
       MinEndDate: '2026-06-22T10:00:00.000Z',
       MaxStartDate: '2026-06-22T13:00:00.000Z'
     });

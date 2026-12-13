@@ -42,10 +42,12 @@ export function buildGuideBody(
 ): Record<string, unknown> {
   return {
     UserId: userId,
-    ChannelIds: channelIds,
+    // Comma-separated text: Emby answers a JSON array here with a 500
+    // "Unrecognized Guid format".
+    ChannelIds: channelIds.join(','),
     MinEndDate: iso(startMs),
     MaxStartDate: iso(endMs),
-    SortBy: ['StartDate'],
+    // No SortBy: the guide places programmes by time, and Emby rejects an array.
     EnableImages: false,
     EnableTotalRecordCount: false
   };
